@@ -1,0 +1,20 @@
+name: Check for image compression
+on:
+  workflow_call:
+    inputs:
+      count:
+        type: string
+        required: true
+permissions: {}
+jobs:
+  compress:
+    name: Check PNG paths (dry run)
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Dry run only. Verify the route without opening files or writing changes
+        env:
+          COUNT: ${{ inputs.count }}
+        run: |
+          [[ "$COUNT" =~ ^[1-9][0-9]*$ ]]
+          echo "Eligible PNG count is $COUNT. Dry run only."

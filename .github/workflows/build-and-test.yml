@@ -1,0 +1,157 @@
+name: Build and test
+on: workflow_call
+permissions: {}
+
+jobs:
+  plan:
+    name: Plan
+    permissions:
+      pull-requests: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      ready: ${{ steps.route.outputs.ready }}
+      compatibility: ${{ steps.route.outputs.compatibility }}
+      format: ${{ steps.route.outputs.format }}
+      png: ${{ steps.paths.outputs.png }}
+      incompatible: ${{ steps.paths.outputs.incompatible }}
+      whitespace: ${{ steps.paths.outputs.whitespace }}
+    steps:
+      - id: route
+        name: Resolve the policy at the router revision
+        env:
+          SOURCE: ${{ job.workflow_repository }}
+          REV: ${{ job.workflow_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE" == Achrobat/Test-Repo-4-Public && "$REV" =~ ^[0-9a-f]{40}$ ]]
+          echo "Policy revision $REV"
+          curl --fail --silent --show-error --max-time 20 --retry 2 \
+            "https://raw.githubusercontent.com/$SOURCE/$REV/routes.toml" -o routes.toml
+          python3 - <<'PY'
+          import hashlib, json, os, tomllib
+          with open("routes.toml", "rb") as source:
+              policy = tomllib.load(source)
+          flags = {"compatibility", "format", "optimize_images"}
+          if set(policy) != {"defaults", "repositories"} or set(policy["defaults"]) != flags:
+              raise SystemExit("Check the default settings in routes.toml")
+          repos = policy["repositories"]
+          for key, settings in [("defaults", policy["defaults"]), *repos.items()]:
+              if not isinstance(settings, dict) or settings.keys() - flags or any(type(v) is not bool for v in settings.values()):
+                  raise SystemExit(f"Invalid settings for {key}")
+          caller = os.environ["GITHUB_REPOSITORY"]
+          owner, name = caller.split("/")
+          alias = "sha256:" + hashlib.sha256(caller.encode()).hexdigest()
+          route = repos.get(name, repos.get(alias))
+          if owner != "Achrobat" or route is None:
+              raise SystemExit("Unregistered caller")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              for key, value in (policy["defaults"] | route).items():
+                  print(f"{key}={json.dumps(value)}", file=out)
+              print("ready=true", file=out)
+          PY
+      - id: paths
+        name: Inspect PR file metadata and added lines
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGES: ${{ steps.route.outputs.optimize_images }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, os, re, subprocess
+          with open(os.environ["GITHUB_EVENT_PATH"]) as f:
+              pr = json.load(f)["pull_request"]
+          endpoint = f'repos/{os.environ["GITHUB_REPOSITORY"]}/pulls/{pr["number"]}'
+          def snapshot():
+              current = json.loads(subprocess.check_output(["gh", "api", endpoint]))
+              if any(current[k]["sha"] != pr[k]["sha"] for k in ("head", "base")):
+                  raise SystemExit("PR changed during routing")
+              return current["changed_files"]
+          total = snapshot()
+          if total > 3000:
+              raise SystemExit("PR exceeds the GitHub file listing limit")
+          pages = json.loads(subprocess.check_output(
+              ["gh", "api", "--paginate", "--slurp", endpoint + "/files?per_page=100"]))
+          files = [row for page in pages for row in page]
+          if total != snapshot() or len(files) != total or len({f["filename"] for f in files}) != total:
+              raise SystemExit("Incomplete or inconsistent file list")
+          active = [f for f in files if f["status"] != "removed"]
+          png = sum(f["filename"].endswith(".png") for f in active)
+          def incompatible(path):
+              reserved = r"(?i)CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9]"
+              return any(part.endswith((" ", ".")) or re.fullmatch(reserved, part.split(".")[0].rstrip())
+                         or any(c in '<>:"\\|?*' or ord(c) < 32 for c in part) for part in path.split("/"))
+          bad = sum(incompatible(f["filename"]) for f in active)
+          spaces = sum(line.startswith("+") and line.endswith((" ", "\t"))
+                       for f in active for line in (f.get("patch") or "").splitlines())
+          print(f"{png} PNG paths among {total} changes")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              print("png=" + (str(png) if os.environ["IMAGES"] == "true" else "0"), file=out)
+              print(f"incompatible={bad}", file=out)
+              print(f"whitespace={spaces}", file=out)
+          PY
+
+  build-and-test:
+    needs: plan
+    if: ${{ always() }}
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Require a valid plan and validate the caller at the merge revision
+        env:
+          READY: ${{ needs.plan.result == 'success' && needs.plan.outputs.ready == 'true' }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$READY" == true ]] || { echo "::error::Routing failed"; exit 1; }
+          gh api "repos/$GITHUB_REPOSITORY/contents/.github/workflows/ci.yml?ref=$GITHUB_SHA" \
+            -H 'Accept: application/vnd.github.raw+json' > caller.yml
+          ruby -ryaml - <<'RUBY'
+          caller = YAML.safe_load_file("caller.yml")
+          events = caller["on"] || caller[true]
+          abort "Missing PR or queue trigger" unless %w[pull_request merge_group].all? { |key| events.key?(key) }
+          expected = "Achrobat/Test-Repo-4-Public/.github/workflows/build-and-test.yml@main"
+          abort "Unexpected router" unless caller.dig("jobs", "pr", "uses") == expected
+          puts "Caller and routing policy validated"
+          RUBY
+
+  compatibility:
+    name: Compatibility
+    needs: plan
+    if: github.event_name == 'pull_request' && needs.plan.outputs.compatibility == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check Windows path compatibility
+        env:
+          COUNT: ${{ needs.plan.outputs.incompatible }}
+        run: |
+          echo "$COUNT paths with incompatible names"
+          test "$COUNT" = 0
+
+  format:
+    name: Format
+    needs: plan
+    if: github.event_name == 'pull_request' && needs.plan.outputs.format == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check trailing whitespace on added lines
+        env:
+          COUNT: ${{ needs.plan.outputs.whitespace }}
+        run: |
+          echo "$COUNT added lines with trailing whitespace in available patches"
+          test "$COUNT" = 0
+
+  optimize-images:
+    name: Optimize images
+    needs: plan
+    if: github.event_name == 'pull_request' && fromJSON(needs.plan.outputs.png || '0') > 0
+    uses: ./.github/workflows/optimize-images.yml
+    with:
+      count: ${{ needs.plan.outputs.png }}
