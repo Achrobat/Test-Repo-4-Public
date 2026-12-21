@@ -1,6 +1,7 @@
 name: Router
 on: workflow_call
 permissions: {}
+
 jobs:
   plan:
     runs-on: ubuntu-latest
@@ -11,40 +12,62 @@ jobs:
     outputs:
       png: ${{ steps.diff.outputs.png }}
     steps:
-      - id: diff
+      - name: Verify the caller and read the PR diff
+        id: diff
         env:
           GH_TOKEN: ${{ github.token }}
+          CALLER: ${{ github.workflow_ref }}
         run: |
           python3 - <<'PY'
-          import json,os,subprocess
-          event=json.load(open(os.environ["GITHUB_EVENT_PATH"]))
-          repo=os.environ["GITHUB_REPOSITORY"]
-          assert repo == "Achrobat/PTR-78"
+          import json, os, subprocess
+          env = os.environ
+          event = json.load(open(env["GITHUB_EVENT_PATH"]))
+          repo = env["GITHUB_REPOSITORY"]
+          pr = event["pull_request"]
+          print("Caller", env["CALLER"], "event", env["GITHUB_EVENT_NAME"], event["action"])
+          assert env["GITHUB_EVENT_NAME"] == "pull_request"
+          assert env["CALLER"].startswith(repo + "/.github/workflows/ci.yml@")
+          assert repo.startswith("Achrobat/") and pr["head"]["repo"]["full_name"] == repo
+          assert pr["user"]["login"] == event["sender"]["login"] == "UltraProdigy"
+          assert pr["base"]["ref"] == "single-ci-base"
+          assert pr["head"]["ref"] in ["single-ci-png", "single-ci-text"]
+
           def api(path):
-              return json.loads(subprocess.check_output(["gh","api","repos/"+repo+"/"+path]))
-          if "pull_request" in event:
-              pr=event["pull_request"]
-              path=f'pulls/{pr["number"]}'
-              assert pr["changed_files"] <= 100
-              files=api(path+"/files?per_page=100")
-              current=api(path)
-              assert pr["head"]["sha"]==current["head"]["sha"] and pr["base"]["sha"]==current["base"]["sha"]
-              assert len(files)==current["changed_files"]
-          elif event["before"]=="0"*40:
-              files=api("commits/"+event["after"])["files"]
-          else:
-              files=api("compare/"+event["before"]+"..."+event["after"])["files"]
-          assert len(files)<300
-          match=any(f["filename"].endswith(".png") and f["status"]!="removed" for f in files)
-          print("PNG match",match)
-          with open(os.environ["GITHUB_OUTPUT"],"a") as out:print("png="+json.dumps(match),file=out)
+              return json.loads(subprocess.check_output(["gh", "api", "repos/" + repo + "/" + path]))
+
+          for side in ("base", "head"):
+              ref = pr[side]["sha"]
+              inventory = api("contents/.github/workflows?ref=" + ref)
+              names = sorted(item["name"] for item in inventory)
+              print(side, ref, names)
+              assert names == ["ci.yml"]
+          path = "pulls/" + str(pr["number"])
+          files = api(path + "/files")
+          current = api(path)
+          assert all(pr[k]["sha"] == current[k]["sha"] for k in ("base", "head"))
+          assert len(files) == current["changed_files"] == 1
+          change = files[0]
+          assert change["status"] == "added"
+          assert change["filename"] in ["fixtures/pattern.png", "fixtures/note.txt"]
+          png = change["filename"].endswith(".png")
+          print("Changed", change["filename"], "PNG match", png)
+          with open(env["GITHUB_OUTPUT"], "a") as out:
+              print("png=" + json.dumps(png), file=out)
           PY
   build:
+    needs: plan
+    name: Build
     uses: ./.github/workflows/build-and-test.yml
   images:
+    name: Optimize images
     needs: plan
     if: needs.plan.outputs.png == 'true'
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
     uses: ./.github/workflows/optimize-images.yml
+  labels:
+    name: Label Test (read-only)
+    needs: plan
+    permissions:
+      pull-requests: read
+    uses: ./.github/workflows/policy.yml
