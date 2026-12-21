@@ -1,0 +1,35 @@
+name: Build and test
+on:
+  workflow_call:
+    inputs:
+      ready:
+        type: boolean
+        required: true
+permissions: {}
+
+jobs:
+  validate:
+    name: Validate caller
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Require a valid plan and validate the caller at the merge revision
+        env:
+          READY: ${{ inputs.ready }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$READY" == true ]] || { echo "::error::Routing failed"; exit 1; }
+          gh api "repos/$GITHUB_REPOSITORY/contents/.github/workflows/ci.yml?ref=$GITHUB_SHA" \
+            -H 'Accept: application/vnd.github.raw+json' > caller.yml
+          ruby -ryaml - <<'RUBY'
+          caller = YAML.safe_load_file("caller.yml")
+          events = caller["on"] || caller[true]
+          abort "Missing PR or queue trigger" unless %w[pull_request merge_group].all? { |key| events.key?(key) }
+          expected = "Achrobat/Test-Repo-4-Public/.github/workflows/router.yml@main"
+          abort "Unexpected router" unless caller.dig("jobs", "pr", "uses") == expected
+          puts "Caller and routing policy validated"
+          RUBY

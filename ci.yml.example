@@ -10,4 +10,4 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    uses: Achrobat/Test-Repo-4-Public/.github/workflows/build-and-test.yml@main
+    uses: Achrobat/Test-Repo-4-Public/.github/workflows/router.yml@main
