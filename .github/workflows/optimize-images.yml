@@ -10,7 +10,7 @@ jobs:
     name: Compress and verify pixels
     if: >-
       github.repository == 'Achrobat/PTR-78' && github.actor == 'UltraProdigy' &&
-      ((github.event_name == 'push' && (github.ref_name == 'parity-direct-push' || github.ref_name == 'parity-routed-push')) ||
+      ((github.event_name == 'push' && (github.ref_name == 'parity-direct-push-v2' || github.ref_name == 'parity-routed-push-v2')) ||
       (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.user.login == 'UltraProdigy' &&
       (github.head_ref == 'parity-direct-png' || github.head_ref == 'parity-routed-png' || github.head_ref == 'parity-routed-draft')))
@@ -26,7 +26,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REF: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/contents/fixtures/pattern.png?ref=$REF" -H 'Accept: application/vnd.github.raw+json' > original.png
+          gh api "repos/$GITHUB_REPOSITORY/contents/fixtures/pattern.png?ref=$REF" --jq .content | base64 --decode > original.png
           echo '83809d24f7966c0b8fe353bd178bab45c50fb2c46a6d137287e7d2ccda508e7c  original.png' | sha256sum --check
       - name: Install PNG tools
         run: |
