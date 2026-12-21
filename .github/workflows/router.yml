@@ -27,9 +27,13 @@ jobs:
           curl --fail --silent --show-error --max-time 20 --retry 2 \
             "https://raw.githubusercontent.com/$SOURCE/$REV/routes.json" -o routes.json
           python3 - <<'PY'
-          import json, os
+          import hashlib, json, os
           with open("routes.json") as source:
-              route = json.load(source).get(os.environ["CALLER"])
+              routes = json.load(source)
+          caller = os.environ["CALLER"]
+          # Allow synthetic aliases without printing private names in public policy.
+          alias = "sha256:" + hashlib.sha256(caller.encode()).hexdigest()
+          route = routes.get(caller, routes.get(alias))
           if not isinstance(route, dict) or set(route) != {"build", "expected", "compatibility", "format"}:
               raise SystemExit("Unknown repository or incomplete route")
           if route["build"] is not True or any(type(route[k]) is not bool for k in ("compatibility", "format")):

@@ -1,4 +1,5 @@
 {
-  "Achrobat/PTR-78": {"build": true, "compatibility": false, "format": false, "expected": 41},
+  "sha256:1a353b7d6300b6452129e15938fd7971afd42ebe669e3b104a52a4781465294d": {"build": true, "compatibility": true, "format": true, "expected": 42},
+  "Achrobat/PTR-78": {"build": true, "compatibility": true, "format": false, "expected": 42},
   "Achrobat/WorldOfPens": {"build": true, "compatibility": false, "format": true, "expected": 42}
 }
