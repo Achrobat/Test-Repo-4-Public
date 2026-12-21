@@ -1,52 +1,47 @@
-# One caller, two check sets
+# One PR caller with path-specific checks
 
-Both caller repositories use the same 12-line file at `.github/workflows/pilot.yml`. The pilot targets only `pilot-router-base`. The central router declares three reusable workflow paths explicitly. The policy selects jobs by the full caller repository name. A new kind of check takes one new workflow and a corresponding job and policy change centrally.
+[WorldOfPens #13](https://github.com/Achrobat/WorldOfPens/pull/13) runs the image check. [PTR-78 #11](https://github.com/Achrobat/PTR-78/pull/11) skips it and shows a deliberately red advisory check. Leave both examples open.
 
-## What runs
+The final runs resolved [the same shared revision](https://github.com/Achrobat/Test-Repo-4-Public/tree/48f49671b0558a2aaec55590afd6d2b6e0007601). The [PTR-78 caller](https://github.com/Achrobat/PTR-78/blob/119c838935977a7f165b424dd7c5a79703e34a6e/.github/workflows/pilot.yml) and [WorldOfPens caller](https://github.com/Achrobat/WorldOfPens/blob/c53fbf5b54292e4646b92c3bce2c95a9a202e880/.github/workflows/pilot.yml) share blob `a1ff0864e37bf9b40e133ad648c0c39860488ea5`. Each test branch proposes one caller update against its isolated base. Subsequent fixture commits leave that caller unchanged.
 
-| Caller | Required Build | Compatibility | Format |
-| --- | --- | --- | --- |
-| PTR-78 | Compile and test a synthetic C program | Intentionally fail a v1 vs v2 probe | Off |
-| WorldOfPens | Compile and test the same program | Off | Check a JSON fixture |
+## What changed the result
 
-Off jobs may appear as skipped. Compatibility is a real failure and can turn the overall workflow red. Only the Build context should be required. No `continue-on-error`, bypass actor, inherited secret, or caller checkout is needed.
-
-## Live pull request evidence
-
-Both public PRs used caller blob `61dca7f806193771b3df83f6487458e3b2cb98e6` and [router revision 6f39fe4](https://github.com/Achrobat/Test-Repo-4-Public/tree/6f39fe4faf08d77e726d027c8b579982bb240a04) for their final runs. Compare [PTR-78's caller](https://github.com/Achrobat/PTR-78/blob/cd7c8a67cfdb448514e45d9d5c3004f8b03b018b/.github/workflows/pilot.yml) and [WorldOfPens' caller](https://github.com/Achrobat/WorldOfPens/blob/3e4167500cc4185f9d75911b20502d0896870f0a/.github/workflows/pilot.yml).
-
-| Pull request and test | Plan | Build | Other jobs | GitHub mergeStateStatus |
+| Test | Required build | Image route | Other checks | Merge state |
 | --- | --- | --- | --- | --- |
-| [PTR-78 #11](https://github.com/Achrobat/PTR-78/pull/11) • [missing route](https://github.com/Achrobat/PTR-78/actions/runs/50881979107) | Failed | Failed closed | Both skipped | BLOCKED |
-| PTR-78 • [bad expected value](https://github.com/Achrobat/PTR-78/actions/runs/50882198343) | Passed | Failed, expected 41 and built 42 | Both skipped | BLOCKED |
-| PTR-78 • [final run](https://github.com/Achrobat/PTR-78/actions/runs/50882475752) | Passed | Passed | Compatibility failed, Format skipped | UNSTABLE, merge button enabled |
-| [WorldOfPens #13](https://github.com/Achrobat/WorldOfPens/pull/13) • [final run](https://github.com/Achrobat/WorldOfPens/actions/runs/50882485566) | Passed | Passed | Format passed, Compatibility skipped | CLEAN |
+| [WorldOfPens before PNG](https://github.com/Achrobat/WorldOfPens/actions/runs/50885513265) | Passed | Skipped | Format passed | CLEAN |
+| [WorldOfPens after adding one PNG](https://github.com/Achrobat/WorldOfPens/actions/runs/50885757559) | Passed | Matched, dry run passed | Format passed | CLEAN |
+| [PTR-78 negative control](https://github.com/Achrobat/PTR-78/actions/runs/50885510607) | Failed, expected 41 and built 42 | Skipped | Compatibility failed | BLOCKED |
+| [PTR-78 restored](https://github.com/Achrobat/PTR-78/actions/runs/50885767676) | Passed | Skipped | Compatibility failed | UNSTABLE, merge enabled |
 
-PTR-78 began with [no entry](https://github.com/Achrobat/Test-Repo-4-Public/blob/ea22aa5d380f2f862deb2ff244ca963f1b276124/routes.json). Its [second policy](https://github.com/Achrobat/Test-Repo-4-Public/blob/e8040ff813cdbe3ef2c324bb6817b06159adc8d7/routes.json) selected Build alone. The [final policy](https://github.com/Achrobat/Test-Repo-4-Public/blob/6f39fe4faf08d77e726d027c8b579982bb240a04/routes.json) corrected the expected answer and opted into Compatibility. Empty commits triggered new PR events without changing the child workflow. [WorldOfPens also passed before the policy changes](https://github.com/Achrobat/WorldOfPens/actions/runs/50881994644).
+[The only child change between the two WorldOfPens runs](https://github.com/Achrobat/WorldOfPens/commit/c53fbf5b54292e4646b92c3bce2c95a9a202e880) was a 68-byte PNG. The central change corrected only PTR-78's expected answer. The planner evaluates the entire PR diff. A text-only follow-up commit in a PR that still includes a PNG will keep selecting the image job.
 
-## What GitHub enforced
+## Labels and required checks
 
-The [PTR-78 rule](https://github.com/Achrobat/PTR-78/rules/30151935) and [WorldOfPens rule](https://github.com/Achrobat/WorldOfPens/rules/30151938) apply only to `refs/heads/pilot-router-base`. Both are active, require an up-to-date branch, have empty bypass lists and select only `CI / build / Build` from GitHub Actions (app 15368). GitHub's GraphQL `isRequired` returned true for this check alone. The first failed run was inspected after the rule was installed. The second failed run and both final runs executed under the rules.
+GitHub adds the workflow name and event to the PR display. Select the middle column when configuring checks.
 
-| Exact check-run context | PR merge box label |
-| --- | --- |
-| `CI / Plan` | `Pilot / CI / Plan (pull_request)` |
-| `CI / build / Build` | `Pilot / CI / build / Build (pull_request)` |
-| `CI / compatibility / Compatibility` | `Pilot / CI / compatibility / Compatibility (pull_request)` |
-| `CI / format / Format` | `Pilot / CI / format / Format (pull_request)` |
+| PR merge box | Check-run context | Required |
+| --- | --- | --- |
+| `CI / PR / Plan (pull_request)` | `PR / Plan` | No |
+| `CI / PR / build-and-test (pull_request)` | `PR / build-and-test` | Yes |
+| `CI / PR / Compatibility (pull_request)` | `PR / Compatibility` | No |
+| `CI / PR / Format (pull_request)` | `PR / Format` | No |
+| `CI / PR / Optimize images (pull_request)` | `PR / Optimize images` | No, skipped |
+| `CI / PR / Optimize images / Compress and make a PR if needed (pull_request)` | `PR / Optimize images / Compress and make a PR if needed` | No, matched |
 
-Disabled calls produced the shorter skipped contexts `CI / format` and `CI / compatibility`. The PTR-78 merge box marked Build **Required**, showed Compatibility failing, and offered the enabled **Merge pull request** button with no override. The viewer was an administrator subject to the rule. No second account, actual merge, or queue run was tested. `mergeable` alone was also true during blocked cases, so use the required flags, `mergeStateStatus` and merge box together.
+The original build appeared as `Pilot / CI / build / Build (pull_request)`. The revised [Build and test router](.github/workflows/build-and-test.yml) runs build, Compatibility and Format directly. This removes a nested call and its name from each. The shared router still needs a calling job. GitHub displays its name along with the caller workflow and offers no prefix-hiding key in the [supported call syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations). Inlining the image job would remove its last level but also its independent reusable workflow. Moving jobs into every caller would defeat centralized distribution.
 
-The isolated branches have independent histories. No existing default branch changed. Separate existing `pull_request_target` automation reported startup failures outside the pilot's PR check rollup. It was left untouched. The synthetic alias in the policy supports a separate routing-only fixture. A digest can be guessed and provides no access control.
+The [PTR-78 rule](https://github.com/Achrobat/PTR-78/rules/30151935) and [WorldOfPens rule](https://github.com/Achrobat/WorldOfPens/rules/30151938) are strict status checks scoped only to `refs/heads/pilot-router-base`. Each selects GitHub Actions app 15368 with zero bypass actors. The old context stayed required while the new runs started. Each rule then switched directly from `CI / build / Build` to the observed `PR / build-and-test`. GraphQL marked only that context required. No rule was disabled. Coordinate naming changes with the rule update because the old name will wait indefinitely on new runs. Update the target branch caller during a real rollout. These isolated base branches retain the prior caller, so new PRs based on them must include the revised caller too.
 
-## Trust and failure handling
+## Which changes qualify
 
-The router checks `job.workflow_repository` and `job.workflow_sha`, then reads `routes.json` over HTTPS from the exact resolved central commit. The nested local workflow paths resolve with the router. The selector is GitHub's `github.repository`, matched directly or by its digest. The caller and all pilot workflows use `permissions: {}`.
+The caller has no top-level path filter. Every relevant PR reaches the required build. Only Plan has `pull-requests: read`. It uses the GitHub token to paginate [the PR files API](https://docs.github.com/en/rest/pulls/pulls#list-pull-requests-files), checks base and head SHAs before and after, verifies a complete unique list and outputs only a count. It does not check out PR code or run filenames as shell input. Changed-file metadata comes from GitHub. Policy comes from [routes-v2.json](routes-v2.json) at the trusted router's resolved `job.workflow_sha`. The digest alias is a lookup convenience, not access control.
 
-The router rejects an unknown repository, incomplete or extra fields, invalid types, disabled Build, or invalid fixture. The Build call uses `always()` and requires both a successful plan and an affirmative build output. The missing entry produced a failed required check. An unavailable workflow that produces no matching check should leave the rule waiting.
+A lowercase `.png` suffix counts at the root or any depth for added, modified, copied or renamed destination files. Deletions and uppercase `.PNG` do not count. Seven local cases covered these choices, a page-two match, stale SHAs, duplicate names, incomplete data and the 3,000-file API cap. An API error, stale snapshot, count mismatch or over-limit PR fails Plan. Build always runs and requires a successful plan and an explicit build decision. This conservative choice blocks the public PR even when only path discovery failed. A production system handling very large PRs could use an immutable Git diff instead. The two API reads are a consistency check, not an atomic snapshot.
 
-## Deployment considerations
+## How this maps to GTNH
 
-Protect the shared release ref and review caller-workflow edits. The branch follows future central changes automatically. Use a staged release ref for a small group before rolling changes out broadly. Pinning a caller to a SHA would require caller edits for upgrades. A required check name tied to GitHub Actions alone does not authenticate the specific workflow file. Keep required names stable and unique, and protect caller changes separately. Recheck branch requirements before renaming jobs. Supply only the permissions real build jobs need. Avoid running untrusted pull request content with privileged credentials.
+- The [GT5 build caller](https://github.com/GTNewHorizons/GT5-Unofficial/blob/03028ff5f6f62bfc773e40c4c1e7a6c2e3e7a30e/.github/workflows/build-and-test.yml) and [shared build](https://github.com/GTNewHorizons/GTNH-Actions-Workflows/blob/472d881c9190d4357d81219b37328c8b7327274b/.github/workflows/build-and-test.yml) use **Build and test**. A sampled GT5 context was `build-and-test / build-and-test`. The pilot keeps the shared name and leaf `build-and-test`, compiling a synthetic C program. Compatibility and Format are separate synthetic probes.
+- The [GT5 image caller](https://github.com/GTNewHorizons/GT5-Unofficial/blob/03028ff5f6f62bfc773e40c4c1e7a6c2e3e7a30e/.github/workflows/optimize-images.yml) uses **Optimize images** with `**/*.png` on PRs and pushes targeting `master`, `main` or `release/**`. Its [shared workflow](https://github.com/GTNewHorizons/GTNH-Actions-Workflows/blob/472d881c9190d4357d81219b37328c8b7327274b/.github/workflows/optimize-images.yml) is **Check for image compression**, with leaf **Compress and make a PR if needed**. The real job inspects added and modified paths on non-draft PRs and can scan the tree for drafts or pushes. It runs optipng and may push changes and create a PR for a non-draft PR.
+- The pilot uses those labels on a [read-only dry run](.github/workflows/optimize-images.yml). The job validates a positive count. It never reads image bytes, inherits secrets, compresses, pushes or creates a PR. The pilot uses the PR diff even on drafts, omits push handling and skips image selection on `merge_group`. Write-back needs a separate trust and permission review, especially for forks.
 
-The `merge_group` trigger is configured for the pilot base. Testing a queue requires a separate queue-enabled environment. Do not infer queue behavior or an actual merge from PR check results.
+Both public merge boxes showed the required badge and an enabled ordinary merge button. The viewer was an admin with no bypass in either pilot rule. No second account, merge, queue or fork was exercised. Protect caller edits and central release branches before rollout. Pinning the caller to a commit trades automatic updates for explicit upgrades. [Earlier evidence](https://github.com/Achrobat/Test-Repo-4-Public/blob/a787ca5/README.md) covers the original router, missing-route failure and opt-in tests. That version remains for the isolated base callers.
