@@ -1,0 +1,93 @@
+name: Check for image compression
+on: workflow_call
+permissions: {}
+concurrency:
+  group: images-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compress:
+    name: Compress and verify pixels
+    if: >-
+      github.repository == 'Achrobat/PTR-78' && github.actor == 'UltraProdigy' &&
+      ((github.event_name == 'push' && (github.ref_name == 'parity-direct-push' || github.ref_name == 'parity-routed-push')) ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login == 'UltraProdigy' &&
+      (github.head_ref == 'parity-direct-png' || github.head_ref == 'parity-routed-png' || github.head_ref == 'parity-routed-draft')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: read
+    outputs:
+      png: ${{ steps.image.outputs.png }}
+    steps:
+      - name: Fetch only the known fixture at the event revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/contents/fixtures/pattern.png?ref=$REF" -H 'Accept: application/vnd.github.raw+json' > original.png
+          echo '83809d24f7966c0b8fe353bd178bab45c50fb2c46a6d137287e7d2ccda508e7c  original.png' | sha256sum --check
+      - name: Install PNG tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq optipng python3-pil
+      - id: image
+        name: Compress with reference flags and compare decoded pixels
+        run: |
+          cp original.png optimized.png
+          optipng -o7 -nc -quiet optimized.png
+          /usr/bin/python3 - <<'PY'
+          from PIL import Image
+          import base64, os, pathlib
+          original, optimized = [pathlib.Path(n + ".png") for n in ("original","optimized")]
+          with Image.open(optimized) as image:
+              assert image.format == "PNG"
+              image.verify()
+          a, b = [Image.open(p).convert("RGBA") for p in (original, optimized)]
+          assert a.size == b.size == (64,64) and a.tobytes() == b.tobytes()
+          print(f"PNG verified. {original.stat().st_size} -> {optimized.stat().st_size} bytes. Identical RGBA pixels.")
+          assert optimized.stat().st_size < original.stat().st_size
+          with open(os.environ["GITHUB_OUTPUT"],"a") as out:
+              print("png=" + base64.b64encode(optimized.read_bytes()).decode(),file=out)
+          PY
+
+  publish:
+    name: Propose compression on the synthetic source branch
+    needs: compress
+    if: >-
+      github.event_name == 'pull_request' && !github.event.pull_request.draft &&
+      github.repository == 'Achrobat/PTR-78' && github.actor == 'UltraProdigy' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      ((github.head_ref == 'parity-direct-png' && github.base_ref == 'parity-direct') ||
+       (github.head_ref == 'parity-routed-png' && github.base_ref == 'parity-routed'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Create one fresh branch and a follow-up PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PNG: ${{ needs.compress.outputs.png }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          target="repos/$GITHUB_REPOSITORY"
+          fixed="$GITHUB_HEAD_REF-image-compression"
+          test -n "$PNG"
+          info=$(gh api "$target/pulls/$NUMBER")
+          jq -e --arg sha "$HEAD" --arg branch "$GITHUB_HEAD_REF" '.state == "open" and (.draft == false) and .head.sha == $sha and .head.ref == $branch and .changed_files == 1' <<<"$info" >/dev/null
+          test "$(gh api "$target/pulls/$NUMBER/files" --jq '.[0].sha')" = 00f2c1467f100e7ba44e651fe0d6fd95557a877a
+          test "$(gh api "$target/git/ref/heads/$GITHUB_HEAD_REF" --jq .object.sha)" = "$HEAD"
+          blob=$(gh api -X POST "$target/git/blobs" -f content="$PNG" -f encoding=base64 --jq .sha)
+          tree=$(gh api "$target/git/commits/$HEAD" --jq .tree.sha)
+          next=$(jq -n --arg tree "$tree" --arg blob "$blob" '{base_tree:$tree, tree:[{path:"fixtures/pattern.png",mode:"100644",type:"blob",sha:$blob}]}' | gh api -X POST "$target/git/trees" --input - --jq .sha)
+          commit=$(jq -n --arg parent "$HEAD" --arg tree "$next" '{message:"Optimize the synthetic PNG",parents:[$parent],tree:$tree}' | gh api -X POST "$target/git/commits" --input - --jq .sha)
+          gh api -X POST "$target/git/refs" -f ref="refs/heads/$fixed" -f sha="$commit" --jq .ref
+          url=$(gh api -X POST "$target/pulls" -f base="$GITHUB_HEAD_REF" -f head="$fixed" -f title="Optimize test image for #$NUMBER" -f body="Read-only pixel comparison passed. Synthetic compression follow-up only." --jq .html_url)
+          echo "$url"
+          gh api -X POST "$target/issues/$NUMBER/comments" -f body="Compression follow-up: $url" --jq .html_url

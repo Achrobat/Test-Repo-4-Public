@@ -1,0 +1,18 @@
+name: Label router
+on: workflow_call
+permissions: {}
+jobs:
+  label-test:
+    if: github.event_name == 'pull_request_target' || github.event_name == 'workflow_run' || github.event_name == 'merge_group'
+    permissions:
+      actions: write
+      contents: read
+      issues: read
+      pull-requests: read
+      statuses: write
+    uses: Achrobat/Achrobat-Label-Sync/.github/workflows/label-test.yml@f39a560ad874465d9bc43fd448b237f45fe2c809
+    with:
+      label_sync_repository: Achrobat/Achrobat-Label-Sync
+      label_sync_ref: f39a560ad874465d9bc43fd448b237f45fe2c809
+      review_signal_run_id: ${{ github.event.workflow_run.id || 0 }}
+      review_signal_head_sha: ${{ github.event.workflow_run.head_sha || '' }}

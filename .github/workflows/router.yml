@@ -1,0 +1,50 @@
+name: Router
+on: workflow_call
+permissions: {}
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      png: ${{ steps.diff.outputs.png }}
+    steps:
+      - id: diff
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json,os,subprocess
+          event=json.load(open(os.environ["GITHUB_EVENT_PATH"]))
+          repo=os.environ["GITHUB_REPOSITORY"]
+          assert repo == "Achrobat/PTR-78"
+          def api(path):
+              return json.loads(subprocess.check_output(["gh","api","repos/"+repo+"/"+path]))
+          if "pull_request" in event:
+              pr=event["pull_request"]
+              path=f'pulls/{pr["number"]}'
+              assert pr["changed_files"] <= 100
+              files=api(path+"/files?per_page=100")
+              current=api(path)
+              assert pr["head"]["sha"]==current["head"]["sha"] and pr["base"]["sha"]==current["base"]["sha"]
+              assert len(files)==current["changed_files"]
+          elif event["before"]=="0"*40:
+              files=api("commits/"+event["after"])["files"]
+          else:
+              files=api("compare/"+event["before"]+"..."+event["after"])["files"]
+          assert len(files)<300
+          match=any(f["filename"].endswith(".png") and f["status"]!="removed" for f in files)
+          print("PNG match",match)
+          with open(os.environ["GITHUB_OUTPUT"],"a") as out:print("png="+json.dumps(match),file=out)
+          PY
+  build:
+    uses: ./.github/workflows/build-and-test.yml
+  images:
+    needs: plan
+    if: needs.plan.outputs.png == 'true'
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: ./.github/workflows/optimize-images.yml

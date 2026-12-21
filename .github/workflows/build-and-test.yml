@@ -1,0 +1,16 @@
+name: Build and test
+on: workflow_call
+permissions: {}
+concurrency:
+  group: build-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Build stub with enough time to observe overlap
+        run: |
+          echo "Started $GITHUB_EVENT_NAME"
+          sleep 25
+          echo "Build stub finished"

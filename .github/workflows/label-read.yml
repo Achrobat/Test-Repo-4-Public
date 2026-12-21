@@ -1,0 +1,9 @@
+name: Read-only label router
+on: workflow_call
+permissions: {}
+jobs:
+  evaluate:
+    if: github.event_name == 'pull_request' || github.event_name == 'pull_request_review'
+    permissions:
+      pull-requests: read
+    uses: ./.github/workflows/policy.yml
