@@ -1,0 +1,13 @@
+name: Format fixture
+on: workflow_call
+permissions: {}
+jobs:
+  verify:
+    name: Format
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verify synthetic JSON formatting
+        run: |
+          printf '%s\n' '{"answer":42}' > fixture.json
+          jq -Sc . fixture.json | diff -u fixture.json -

@@ -1,0 +1,13 @@
+name: Advisory compatibility
+on: workflow_call
+permissions: {}
+jobs:
+  probe:
+    name: Compatibility
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Exercise an incompatible synthetic client
+        run: |
+          echo "::error::Intentional demo mismatch. Client expects v1, service provides v2."
+          test v1 = v2

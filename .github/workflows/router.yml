@@ -1,0 +1,62 @@
+name: Repository router
+on: workflow_call
+permissions: {}
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      build: ${{ steps.route.outputs.build }}
+      expected: ${{ steps.route.outputs.expected }}
+      compatibility: ${{ steps.route.outputs.compatibility }}
+      format: ${{ steps.route.outputs.format }}
+    steps:
+      - id: route
+        name: Read the policy at the router's resolved revision
+        env:
+          SOURCE: ${{ job.workflow_repository }}
+          REV: ${{ job.workflow_sha }}
+          CALLER: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE" == Achrobat/Test-Repo-4-Public && "$REV" =~ ^[0-9a-f]{40}$ ]]
+          echo "Routing $CALLER at $SOURCE@$REV"
+          curl --fail --silent --show-error --max-time 20 --retry 2 \
+            "https://raw.githubusercontent.com/$SOURCE/$REV/routes.json" -o routes.json
+          python3 - <<'PY'
+          import json, os
+          with open("routes.json") as source:
+              route = json.load(source).get(os.environ["CALLER"])
+          if not isinstance(route, dict) or set(route) != {"build", "expected", "compatibility", "format"}:
+              raise SystemExit("Unknown repository or incomplete route")
+          if route["build"] is not True or any(type(route[k]) is not bool for k in ("compatibility", "format")):
+              raise SystemExit("Invalid flags or required build disabled")
+          if type(route["expected"]) is not int or route["expected"] not in (41, 42):
+              raise SystemExit("Invalid synthetic test fixture")
+          print(route)
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              for key, value in route.items():
+                  print(f"{key}={json.dumps(value)}", file=out)
+          PY
+
+  build:
+    needs: plan
+    # Do not let a skipped job count as a successful required check.
+    if: ${{ always() }}
+    uses: ./.github/workflows/build.yml
+    with:
+      authorized: ${{ needs.plan.result == 'success' && needs.plan.outputs.build == 'true' }}
+      expected: ${{ needs.plan.outputs.expected }}
+
+  compatibility:
+    needs: plan
+    if: needs.plan.outputs.compatibility == 'true'
+    uses: ./.github/workflows/compatibility.yml
+
+  format:
+    needs: plan
+    if: needs.plan.outputs.format == 'true'
+    uses: ./.github/workflows/format.yml

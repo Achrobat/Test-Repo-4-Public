@@ -1,0 +1,33 @@
+name: Required build
+on:
+  workflow_call:
+    inputs:
+      authorized:
+        type: boolean
+        required: true
+      expected:
+        type: string
+        required: true
+permissions: {}
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Enforce routing and compile a synthetic program
+        shell: bash
+        env:
+          AUTHORIZED: ${{ inputs.authorized }}
+          EXPECTED: ${{ inputs.expected }}
+        run: |
+          set -euo pipefail
+          if [[ "$AUTHORIZED" != true || ! "$EXPECTED" =~ ^4[12]$ ]]; then
+            echo "::error::Missing or invalid routing decision"
+            exit 1
+          fi
+          printf '%s\n' '#include <stdio.h>' 'int main(void) { printf("%d", 6 * 7); }' > demo.c
+          cc -Wall -Werror demo.c -o demo
+          actual=$(./demo)
+          echo "Expected $EXPECTED, built $actual"
+          [[ "$actual" == "$EXPECTED" ]]
