@@ -1,0 +1,13 @@
+name: CI
+on:
+  pull_request:
+  merge_group:
+    types: [checks_requested]
+permissions: {}
+jobs:
+  pr:
+    name: PR
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: Achrobat/Test-Repo-4-Public/.github/workflows/build-and-test.yml@main

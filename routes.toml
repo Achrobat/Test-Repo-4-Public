@@ -1,0 +1,15 @@
+[defaults]
+optimize_images = true
+compatibility = false
+format = false
+
+[repositories.PTR-78]
+compatibility = true
+
+[repositories.WorldOfPens]
+format = true
+
+# Private sandbox
+[repositories."sha256:1a353b7d6300b6452129e15938fd7971afd42ebe669e3b104a52a4781465294d"]
+compatibility = true
+format = true
