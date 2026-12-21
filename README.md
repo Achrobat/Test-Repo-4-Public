@@ -1,3 +1,5 @@
-# Single caller test
+# Admin approval test
 
-Each synthetic PR runs only `.github/workflows/ci.yml` via `pull_request`. The router checks both workflow directories and the single changed file, runs a build stub and evaluates labels from the pinned Achrobat library. PNGs also run lossless compression and pixel verification. No checkout of PR code, write-back, inherited secrets, team lookups, privileged label handling, review refresh or merge queue. The older comparison helpers here are unused.
+The test caller delegates one Label Test job to [router.yml](.github/workflows/router.yml). It runs the original Achrobat evaluator and config at `f39a560ad874465d9bc43fd448b237f45fe2c809` with GitHub API reads only. It validates team access separately against the author. Only an approved review can satisfy the protected label.
+
+No secrets, PR checkout, review requests or label writes. Missing team access fails closed. This branch tests the decision job before enabling any automatic review refresh.
