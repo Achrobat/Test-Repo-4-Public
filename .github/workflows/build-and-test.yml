@@ -1,0 +1,137 @@
+name: Build and test
+on: workflow_call
+permissions: {}
+
+jobs:
+  plan:
+    name: Plan
+    permissions:
+      pull-requests: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      png: ${{ steps.paths.outputs.png }}
+      build: ${{ steps.route.outputs.build }}
+      expected: ${{ steps.route.outputs.expected }}
+      compatibility: ${{ steps.route.outputs.compatibility }}
+      format: ${{ steps.route.outputs.format }}
+    steps:
+      - id: route
+        name: Read the policy at the router's resolved revision
+        env:
+          SOURCE: ${{ job.workflow_repository }}
+          REV: ${{ job.workflow_sha }}
+          CALLER: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE" == Achrobat/Test-Repo-4-Public && "$REV" =~ ^[0-9a-f]{40}$ ]]
+          echo "Routing $CALLER at $SOURCE@$REV"
+          curl --fail --silent --show-error --max-time 20 --retry 2 \
+            "https://raw.githubusercontent.com/$SOURCE/$REV/routes-v2.json" -o routes.json
+          python3 - <<'PY'
+          import hashlib, json, os
+          with open("routes.json") as source:
+              routes = json.load(source)
+          caller = os.environ["CALLER"]
+          # Allow synthetic aliases without printing private names in public policy.
+          alias = "sha256:" + hashlib.sha256(caller.encode()).hexdigest()
+          route = routes.get(caller, routes.get(alias))
+          if not isinstance(route, dict) or set(route) != {"build", "expected", "compatibility", "format"}:
+              raise SystemExit("Unknown repository or incomplete route")
+          if route["build"] is not True or any(type(route[k]) is not bool for k in ("compatibility", "format")):
+              raise SystemExit("Invalid flags or required build disabled")
+          if type(route["expected"]) is not int or route["expected"] not in (41, 42):
+              raise SystemExit("Invalid synthetic test fixture")
+          print(route)
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              for key, value in route.items():
+                  print(f"{key}={json.dumps(value)}", file=out)
+          PY
+      - name: Match changed PNG paths without a checkout
+        id: paths
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess
+          with open(os.environ["GITHUB_EVENT_PATH"]) as f:
+              event = json.load(f)
+          pr = event["pull_request"]
+          endpoint = f'repos/{os.environ["GITHUB_REPOSITORY"]}/pulls/{pr["number"]}'
+          def snapshot():
+              current = json.loads(subprocess.check_output(["gh", "api", endpoint]))
+              if any(current[k]["sha"] != pr[k]["sha"] for k in ("head", "base")):
+                  raise SystemExit("PR changed during routing")
+              return current["changed_files"]
+          total = snapshot()
+          if total > 3000:
+              raise SystemExit("PR exceeds GitHub's file listing limit")
+          pages = json.loads(subprocess.check_output(
+              ["gh", "api", "--paginate", "--slurp", endpoint + "/files?per_page=100"]))
+          files = [row for page in pages for row in page]
+          if total != snapshot() or len(files) != total or len({f["filename"] for f in files}) != total:
+              raise SystemExit("Incomplete or inconsistent file list")
+          matches = sum(f["status"] in {"added", "modified", "renamed", "copied"} and
+                        f["filename"].endswith(".png") for f in files)
+          print(f"{matches} eligible PNG paths among {total} changes")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              print(f"png={matches}", file=out)
+          PY
+
+  build-and-test:
+    needs: plan
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Enforce routing and compile a synthetic program
+        shell: bash
+        env:
+          AUTHORIZED: ${{ needs.plan.result == 'success' && needs.plan.outputs.build == 'true' }}
+          EXPECTED: ${{ needs.plan.outputs.expected }}
+        run: |
+          set -euo pipefail
+          if [[ "$AUTHORIZED" != true || ! "$EXPECTED" =~ ^4[12]$ ]]; then
+            echo "::error::Missing or invalid routing decision"
+            exit 1
+          fi
+          printf '%s\n' '#include <stdio.h>' 'int main(void) { printf("%d", 6 * 7); }' > demo.c
+          cc -Wall -Werror demo.c -o demo
+          actual=$(./demo)
+          echo "Expected $EXPECTED, built $actual"
+          [[ "$actual" == "$EXPECTED" ]]
+
+  compatibility:
+    name: Compatibility
+    needs: plan
+    if: needs.plan.outputs.compatibility == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Exercise an incompatible synthetic client
+        run: |
+          echo "::error::Intentional demo mismatch. Client expects v1, service provides v2."
+          test v1 = v2
+
+  format:
+    name: Format
+    needs: plan
+    if: needs.plan.outputs.format == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verify synthetic JSON formatting
+        run: |
+          printf '%s\n' '{"answer":42}' > fixture.json
+          jq -Sc . fixture.json | diff -u fixture.json -
+
+  optimize-images:
+    name: Optimize images
+    needs: plan
+    if: github.event_name == 'pull_request' && fromJSON(needs.plan.outputs.png || '0') > 0
+    uses: ./.github/workflows/optimize-images.yml
+    with:
+      count: ${{ needs.plan.outputs.png }}
