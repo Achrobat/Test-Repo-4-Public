@@ -98,7 +98,7 @@ jobs:
     if: ${{ always() }}
     permissions:
       contents: read
-    uses: ./.github/workflows/build-check.yml
+    uses: ./.github/workflows/build-and-test.yml
     with:
       ready: ${{ needs.plan.result == 'success' && needs.plan.outputs.ready == 'true' }}
 

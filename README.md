@@ -14,6 +14,6 @@ format = true
 compatibility = true
 ```
 
-[Build and test](.github/workflows/build-check.yml) validates the routing decision and caller YAML on PRs and merge groups. Add project-specific compilation separately. Compatibility flags Windows-incompatible paths. Format checks trailing whitespace in added lines available in GitHub's PR patches. Optimize images is a read-only dry run for lowercase `.png` paths. Disabled jobs appear as skipped.
+[Build and test](.github/workflows/build-and-test.yml) validates the routing decision and caller YAML on PRs and merge groups. Add project-specific compilation separately. Compatibility flags Windows-incompatible paths. Format checks trailing whitespace in added lines available in GitHub's PR patches. Optimize images is a read-only dry run for lowercase `.png` paths. Disabled jobs appear as skipped.
 
 The router reads its own revision of the config. Unknown callers, invalid flags, stale or incomplete file lists and PRs over 3,000 files fail the plan and build. Keep the hub and caller workflows under review. No secrets or write permissions are needed.
