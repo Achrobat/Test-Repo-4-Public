@@ -1,0 +1,48 @@
+# Image and label routing results
+
+**Optimize images matched the tested behavior. Label Test did not reach an authoritative result.** The comparison used synthetic PTR-78 branches. No default branch, protection or Actions policy changed. No PR was merged.
+
+## Optimize images
+
+| Case | Direct call | Router | Result |
+| --- | --- | --- | --- |
+| Ready PR | [#16](https://github.com/Achrobat/PTR-78/pull/16) · [run](https://github.com/Achrobat/PTR-78/actions/runs/50896829125) | [#17](https://github.com/Achrobat/PTR-78/pull/17) · [run](https://github.com/Achrobat/PTR-78/actions/runs/50896830951) | Both wrote one follow-up and linked it on the source PR |
+| PNG push | [run](https://github.com/Achrobat/PTR-78/actions/runs/50896870434) | [run](https://github.com/Achrobat/PTR-78/actions/runs/50896878226) | Both compressed and skipped publication |
+| Draft PR | Not repeated directly | [#18](https://github.com/Achrobat/PTR-78/pull/18) · [run](https://github.com/Achrobat/PTR-78/actions/runs/50896830106) | Compressed, publication skipped |
+| No PNG | Native path filter in caller | [#19](https://github.com/Achrobat/PTR-78/pull/19) · [text-only run](https://github.com/Achrobat/PTR-78/actions/runs/50896540809) | Build passed, image call visibly skipped |
+
+Both follow-ups modify only `fixtures/pattern.png`. [#20](https://github.com/Achrobat/PTR-78/pull/20) targets `parity-direct-png` and [#21](https://github.com/Achrobat/PTR-78/pull/21) targets `parity-routed-png`. Both contain Git blob `db816114d863cef5ad053323fefc29b094790147`. The runners checked the input digest, verified the resulting PNG structure and compared all decoded RGBA pixels. Both reduced 12,420 bytes to 151 bytes (98.8%) with no pixel changes.
+
+In [#17](https://github.com/Achrobat/PTR-78/pull/17), Build ran from 20:54:35 to 20:55:02 UTC and compression from 20:54:46 to 20:54:57. Both succeeded. The [reference image workflow](https://github.com/GTNewHorizons/GTNH-Actions-Workflows/blob/472d881c9190d4357d81219b37328c8b7327274b/.github/workflows/optimize-images.yml) and [reference build](https://github.com/GTNewHorizons/GTNH-Actions-Workflows/blob/472d881c9190d4357d81219b37328c8b7327274b/.github/workflows/build-and-test.yml) derive the same cancellation key from workflow and PR or ref. The test prefixes keys with `images-` and `build-`. A later push on the same branch still superseded an [earlier build](https://github.com/Achrobat/PTR-78/actions/runs/50896816324) as intended.
+
+### What was compared
+
+The [GT5 caller](https://github.com/GTNewHorizons/GT5-Unofficial/blob/03028ff5f6f62bfc773e40c4c1e7a6c2e3e7a30e/.github/workflows/optimize-images.yml) applies `**/*.png` to `pull_request` and `push` on `master`, `main` and `release/**`. It inherits secrets. The lab explicitly delegates contents and PR write to the image workflow without inheriting secrets. The reusable job selects added and modified PNGs on ready PRs and scans the tree on drafts or pushes. It can update an optimization branch, open a PR back to the source and post a link.
+
+The [direct control](https://github.com/Achrobat/PTR-78/blob/parity-direct/.github/workflows/optimize-images.yml) and [routed caller](https://github.com/Achrobat/PTR-78/blob/parity-routed/.github/workflows/ci.yml) use the same [Achrobat implementation](.github/workflows/optimize-images.yml) and reference optipng flags `-o7 -nc -quiet`. The [router](.github/workflows/router.yml) evaluates GitHub's changed files without checking out PR code. The comparison covers one known PNG per positive case, not arbitrary repository scanning. It uses dedicated branch names, a 100-file PR cap and small push comparisons. An initial raw binary download failed in the CLI. The successful runs decoded the API's base64 content field.
+
+Build is a timed stub with no token access. Planning reads contents and PR metadata. Compression has contents read access. Within the optimizer, only the publication job receives contents and pull-request write permissions, within the existing repository policy. It checks the actor, source repo, exact branch pair, draft flag, head SHA, change count and fixture blob. It creates a fresh ref through the API. It cannot update an existing ref. No inherited secrets, PR scripts, force pushes, fork write-back or repeated helper updates were tested. The write-enabled invocation is limited to this lab and should stay separate from ordinary untrusted PRs.
+
+## Label Test
+
+[The GT5 caller](https://github.com/GTNewHorizons/GT5-Unofficial/blob/03028ff5f6f62bfc773e40c4c1e7a6c2e3e7a30e/.github/workflows/label-test.yml) listens for `pull_request_target` (opened, synchronize, reopened, labeled, unlabeled, ready_for_review), `workflow_run` (completed review signals) and `merge_group` (checks_requested). The [review signal](https://github.com/GTNewHorizons/GT5-Unofficial/blob/03028ff5f6f62bfc773e40c4c1e7a6c2e3e7a30e/.github/workflows/label-test-review-refresh.yml) uploads the PR number on `pull_request_review` (submitted, edited, dismissed). [PTR-78's installed caller](https://github.com/Achrobat/PTR-78/blob/main/.github/workflows/label-test.yml) lacks the merge-group trigger. Both use the same reusable workflow content (blob `84d1da334c72775819769e7bf9ec043ca0ff57c9`). The [Achrobat callee](https://github.com/Achrobat/Achrobat-Label-Sync/blob/f39a560ad874465d9bc43fd448b237f45fe2c809/.github/workflows/label-test.yml) evaluates labels on `pull_request_target`, refreshes via `workflow_run` and skips the job on merge groups.
+
+**Native path on [#19](https://github.com/Achrobat/PTR-78/pull/19).** [Opening](https://github.com/Achrobat/PTR-78/actions/runs/50896540351), [labeling](https://github.com/Achrobat/PTR-78/actions/runs/50896695236), [unlabeling](https://github.com/Achrobat/PTR-78/actions/runs/50897137566) and [synchronizing](https://github.com/Achrobat/PTR-78/actions/runs/50897472690) all produced startup failures on the installed target workflow. The [submitted review](https://github.com/Achrobat/PTR-78/pull/19#pullrequestreview-6448490241) produced a [review artifact](https://github.com/Achrobat/PTR-78/actions/runs/50897284263). Its [official refresh](https://github.com/Achrobat/PTR-78/actions/runs/50897360485) downloaded the artifact, resolved app authentication and failed to rerun the blocked target. The [edited review](https://github.com/Achrobat/PTR-78/actions/runs/50897517853) and [second refresh](https://github.com/Achrobat/PTR-78/actions/runs/50897557738) reproduced the same result. The error identifies the public-repository event policy. No authoritative pass was posted.
+
+The existing caller inherits secrets and requests write access to Actions, checks, issues, PRs and statuses plus read access to contents. Its callee uses the configured authentication for policy operations. GitHub takes [target workflows](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target) and [workflow_run listeners](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run) from the default branch. An isolated [native probe](https://github.com/Achrobat/PTR-78/blob/parity-routed/.github/workflows/native-label-probe.yml) could not activate the [nested native call](.github/workflows/label-router.yml). It has no inherited authentication and is not a deployment template.
+
+### Read-only comparison
+
+The [comparison caller](https://github.com/Achrobat/PTR-78/blob/parity-labels/.github/workflows/policy-comparison.yml) runs [the evaluator](.github/workflows/policy.yml) directly and via [a wrapper](.github/workflows/label-read.yml). It reads PR metadata with pull-requests read permission on `pull_request` and `pull_request_review` events. Both jobs import the pinned [original policy library](https://github.com/Achrobat/Achrobat-Label-Sync/blob/f39a560ad874465d9bc43fd448b237f45fe2c809/scripts/lib/label-test-workflow.mjs) and [configuration](https://github.com/Achrobat/Achrobat-Label-Sync/blob/f39a560ad874465d9bc43fd448b237f45fe2c809/config/label-test-workflow-config.jsonc) without passing credentials to the evaluation step.
+
+| Input | Direct and nested results |
+| --- | --- |
+| [No labels](https://github.com/Achrobat/PTR-78/actions/runs/50896540830) | Both failed |
+| [Chore](https://github.com/Achrobat/PTR-78/actions/runs/50896695307) | Both passed |
+| [Chore and Waiting on PR](https://github.com/Achrobat/PTR-78/actions/runs/50897080324) | Both failed for Waiting on PR |
+| [Waiting on PR removed](https://github.com/Achrobat/PTR-78/actions/runs/50897137717) | Both passed |
+| [Edited comment review with Chore](https://github.com/Achrobat/PTR-78/actions/runs/50897518806) | Both saw COMMENTED and passed |
+
+One [earlier run](https://github.com/Achrobat/PTR-78/actions/runs/50896826747) disagreed because existing automation removed Waiting on PR between the two reads. In the repeat both read the same labels. For consistent comparisons, snapshot once or check the latest state again. The first read-only review probe skipped because the branch guard assumed PR-only context fields. Reading the review payload's PR object fixed that test.
+
+A synthetic Affects Balance review sequence failed without approval, passed with the configured approver and failed after dismissal. This used in-memory review records only. No real approval, team lookup, sticky label mutation, reviewer request, ignored-author status, merge queue or authoritative nested refresh was proven. Keep the installed privileged label and review workflows separate. The ordinary PR router cannot replace those event and permission boundaries on this evidence.
