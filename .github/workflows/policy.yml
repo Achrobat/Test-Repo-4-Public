@@ -11,10 +11,11 @@ jobs:
       - name: Collect synthetic PR state without checking out its code
         env:
           GH_TOKEN: ${{ github.token }}
+          SOURCE_BRANCH: ${{ github.event.pull_request.head.ref }}
           NUMBER: ${{ github.event.pull_request.number }}
         run: |
           test "$GITHUB_REPOSITORY" = Achrobat/PTR-78
-          test "$GITHUB_HEAD_REF" = parity-labels
+          test "$SOURCE_BRANCH" = parity-labels
           gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" --jq '{labels:.labels,user:.user.login}' > pr.json
           gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/reviews" --jq '[.[]|{id,state,submitted_at,user:{login:.user.login}}]' > reviews.json
       - name: Fetch the pinned public library and policy
