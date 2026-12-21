@@ -1,3 +1,4 @@
 {
+  "Achrobat/PTR-78": {"build": true, "compatibility": false, "format": false, "expected": 41},
   "Achrobat/WorldOfPens": {"build": true, "compatibility": false, "format": true, "expected": 42}
 }
