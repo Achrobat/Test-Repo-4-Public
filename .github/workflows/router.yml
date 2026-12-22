@@ -17,4 +17,4 @@ jobs:
       contents: write
     uses: ./.github/workflows/lab-release.yml
     secrets:
-      fixture: $[[ secrets.fixture }}
+      fixture: ${{ secrets.fixture }}

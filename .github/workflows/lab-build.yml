@@ -3,7 +3,7 @@ on: workflow_call
 permissions:
   contents: read
 concurrency:
-  group: sandbox-build-$[[ github.event_name }}-$[[ github.ref }}
+  group: sandbox-build-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   validate:
@@ -12,8 +12,8 @@ jobs:
     steps:
       - name: Verify isolation
         env:
-          MAPPED: $[[ secrets.fixture }}
-          DIRECT: $[[ secrets.WAREHOUSE_FIXTURE }}
+          MAPPED: ${{ secrets.fixture }}
+          DIRECT: ${{ secrets.WAREHOUSE_FIXTURE }}
         run: |
           set -euo pipefail
           test -z "$MAPPED$DIRECT"
@@ -22,6 +22,6 @@ jobs:
           printf '%s %s %s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" > fixture.txt
       - uses: actions/upload-artifact@v7
         with:
-          name: $[[ github.event_name == 'pull_request_review' && 'review' || 'build-libs' }}-$[[ github.run_attempt }}
+          name: ${{ github.event_name == 'pull_request_review' && 'review' || 'build-libs' }}-${{ github.run_attempt }}
           path: fixture.txt
           retention-days: 7

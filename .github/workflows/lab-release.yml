@@ -7,7 +7,7 @@ on:
 permissions:
   contents: write
 concurrency:
-  group: sandbox-release-$[[ github.ref }}
+  group: sandbox-release-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   verify:
@@ -16,7 +16,7 @@ jobs:
     steps:
       - name: Verify the caller-specific fixture without publishing
         env:
-          FIXTURE: $[[ secrets.fixture }}
+          FIXTURE: ${{ secrets.fixture }}
         run: |
           python3 - <<'PY'
           import os,hashlib
