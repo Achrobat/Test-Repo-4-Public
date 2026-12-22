@@ -1,0 +1,15 @@
+name: Release router
+on:
+  workflow_call:
+    secrets:
+      fixture:
+        required: false
+permissions: {}
+jobs:
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'warehouse-lab-')
+    permissions:
+      contents: write
+    uses: ./.github/workflows/lab-release.yml
+    secrets:
+      fixture: ${{ secrets.fixture }}
