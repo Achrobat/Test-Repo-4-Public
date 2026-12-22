@@ -1,0 +1,27 @@
+name: Sandbox build
+on: workflow_call
+permissions:
+  contents: read
+concurrency:
+  group: sandbox-build-$[[ github.event_name }}-$[[ github.ref }}
+  cancel-in-progress: true
+jobs:
+  validate:
+    name: Build fixture
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify isolation
+        env:
+          MAPPED: $[[ secrets.fixture }}
+          DIRECT: $[[ secrets.WAREHOUSE_FIXTURE }}
+        run: |
+          set -euo pipefail
+          test -z "$MAPPED$DIRECT"
+          echo "No release credential. $GITHUB_EVENT_NAME $GITHUB_REF"
+          jq -c '{action, number, head: .pull_request.head.sha}' "$GITHUB_EVENT_PATH"
+          printf '%s %s %s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" > fixture.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: $[[ github.event_name == 'pull_request_review' && 'review' || 'build-libs' }}-$[[ github.run_attempt }}
+          path: fixture.txt
+          retention-days: 7

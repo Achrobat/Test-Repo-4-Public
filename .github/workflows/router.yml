@@ -1,83 +1,20 @@
 name: Router
-on: workflow_call
+on:
+  workflow_call:
+    secrets:
+      fixture:
+        required: false
 permissions: {}
 jobs:
-  label:
-    name: Label Test
-    runs-on: ubuntu-latest
-    timeout-minutes: 4
+  build:
+    if: github.ref_type != 'tag' && github.ref_name != 'warehouse-lab-negative'
     permissions:
-      pull-requests: read
-    steps:
-      - name: Load the pinned Achrobat evaluator and policy
-        env:
-          REV: f39a560ad874465d9bc43fd448b237f45fe2c809
-        run: |
-          set -euo pipefail
-          fetch() {
-            curl --fail --silent --show-error --retry 2 --create-dirs \
-              "https://raw.githubusercontent.com/Achrobat/Achrobat-Label-Sync/$REV/$1" -o "$1"
-            test "$(git hash-object --no-filters "$1")" = "$2"
-          }
-          fetch scripts/lib/config-utils.mjs 766fb29a590837afe4eb1471675189e9a2e008c2
-          fetch scripts/lib/config-validation.mjs c7ed74b2b43f5e1f0fee3cb16fe35738a3367cb3
-          fetch scripts/lib/label-test-workflow.mjs 8349aa71b6954c5d487be8f523d415f33deb39d5
-          fetch config/label-test-workflow-config.jsonc 494691f63b943ae3477cf0056b8e55cb31dc16c5
-      - name: Evaluate current labels, reviews and Admin membership
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CALLER: ${{ github.workflow_ref }}
-        run: |
-          node --input-type=module <<'JS'
-          import assert from 'node:assert/strict';
-          import fs from 'node:fs';
-          import { readJsonc } from './scripts/lib/config-utils.mjs';
-          import { validateLabelTestWorkflowConfig } from './scripts/lib/config-validation.mjs';
-          import { evaluatePrLabelTest } from './scripts/lib/label-test-workflow.mjs';
-
-          const env = process.env;
-          const repo = env.GITHUB_REPOSITORY;
-          const event = JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH));
-          assert.equal(env.GITHUB_EVENT_NAME, 'pull_request');
-          assert.equal(env.GITHUB_REPOSITORY_OWNER, 'Achrobat');
-          assert.equal(event.pull_request.head.repo.full_name, repo);
-          assert.equal(event.pull_request.head.ref, 'approval-demo');
-          assert.equal(event.pull_request.base.ref, 'approval-base');
-          assert.equal(event.pull_request.user.login, 'UltraProdigy');
-          assert.ok(env.CALLER.startsWith(repo+'/.github/workflows/ci.yml@'));
-          console.log(env.CALLER, env.GITHUB_EVENT_NAME, event.action, event.pull_request.head.sha);
-
-          async function get(path, membership = false) {
-            const res = await fetch('https://api.github.com/'+path, {
-              redirect: 'error',
-              headers: {Authorization: 'Bearer '+env.GH_TOKEN, Accept: 'application/vnd.github+json'}
-            });
-            if (!res.ok) {
-              const {message} = await res.json();
-              throw new Error((membership ? 'Admin membership lookup' : 'Review metadata')+
-                ' returned HTTP '+res.status+': '+message);
-            }
-            return res.json();
-          }
-          async function isTeamMember(slug, login) {
-            const path = 'orgs/Achrobat/teams/'+encodeURIComponent(slug)+'/memberships/'+encodeURIComponent(login);
-            const member = await get(path, true);
-            return member.state === 'active';
-          }
-          const path = 'repos/'+repo+'/pulls/'+event.number;
-          const pr = await get(path);
-          assert.equal(pr.head.sha, event.pull_request.head.sha);
-          const reviews = await get(path+'/reviews?per_page=100');
-          assert.ok(reviews.length < 100, 'Refuse truncated reviews');
-          const config = validateLabelTestWorkflowConfig(await readJsonc('config/label-test-workflow-config.jsonc'));
-          console.log('Labels', pr.labels.map(l=>l.name), 'review states', reviews.map(r=>r.state));
-          const result = await evaluatePrLabelTest({
-            config, targetRepository: repo, pullRequestAuthor: pr.user.login,
-            prLabels: pr.labels, reviews, isTeamMember
-          });
-          for (const failure of result.failures) console.error(failure);
-          if (!result.passed) process.exitCode = 1;
-          // Confirm API visibility independently. An author's membership never grants approval.
-          console.log('Team visibility control for PR author:', await isTeamMember('Admin', pr.user.login));
-          console.log('Label Test passed:', result.passed);
-          JS
+      contents: read
+    uses: ./.github/workflows/lab-build.yml
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'warehouse-lab-')
+    permissions:
+      contents: write
+    uses: ./.github/workflows/lab-release.yml
+    secrets:
+      fixture: $[[ secrets.fixture }}

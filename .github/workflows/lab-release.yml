@@ -1,0 +1,29 @@
+name: Sandbox release
+on:
+  workflow_call:
+    secrets:
+      fixture:
+        required: false
+permissions:
+  contents: write
+concurrency:
+  group: sandbox-release-$[[ github.ref }}
+  cancel-in-progress: false
+jobs:
+  verify:
+    name: Verify dummy release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify the caller-specific fixture without publishing
+        env:
+          FIXTURE: $[[ secrets.fixture }}
+        run: |
+          python3 - <<'PY'
+          import os,hashlib
+          assert os.environ["GITHUB_EVENT_NAME"]=="push" and os.environ["GITHUB_REF"].startswith("refs/tags/warehouse-lab-")
+          expected={"PTR-78": "1affd6fcc36468bfae141aa7f0676a08b1807bc49cb3d1318f492fe8336328c2", "WorldOfPens": "2bca94218f66c7f65cda28afc27d2b204291519286279ac6992fa21df6a6390d"}
+          value=os.environ["FIXTURE"]
+          if not value: raise SystemExit("Missing disposable fixture")
+          assert hashlib.sha256(value.encode()).hexdigest()==expected[os.environ["GITHUB_REPOSITORY"].split("/")[1]]
+          print("Matched this repository's fixture. No publisher invoked.")
+          PY
