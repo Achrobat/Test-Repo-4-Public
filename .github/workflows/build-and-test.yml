@@ -1,35 +1,20 @@
+# For repositories without Fullpack Test or Linkage Check.
 name: Build and test
 on:
-  workflow_call:
-    inputs:
-      ready:
-        type: boolean
-        required: true
+  pull_request:
+    branches: [master, main, "release/**"]
+  merge_group:
+    types: [checks_requested]
+  push:
+    branches: [master, main, "release/**"]
+    tags: ["*"]
 permissions: {}
-
 jobs:
-  validate:
-    name: Validate caller
-    permissions:
-      contents: read
-    runs-on: ubuntu-latest
-    timeout-minutes: 3
-    steps:
-      - name: Require a valid plan and validate the caller at the merge revision
-        env:
-          READY: ${{ inputs.ready }}
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          [[ "$READY" == true ]] || { echo "::error::Routing failed"; exit 1; }
-          gh api "repos/$GITHUB_REPOSITORY/contents/.github/workflows/ci.yml?ref=$GITHUB_SHA" \
-            -H 'Accept: application/vnd.github.raw+json' > caller.yml
-          ruby -ryaml - <<'RUBY'
-          caller = YAML.safe_load_file("caller.yml")
-          events = caller["on"] || caller[true]
-          abort "Missing PR or queue trigger" unless %w[pull_request merge_group].all? { |key| events.key?(key) }
-          expected = "Achrobat/Test-Repo-4-Public/.github/workflows/router.yml@main"
-          abort "Unexpected router" unless caller.dig("jobs", "pr", "uses") == expected
-          puts "Caller and routing policy validated"
-          RUBY
+  # Rulesets require "build-and-test / build-and-test". Keep this job id.
+  build-and-test:
+    if: github.ref_type != 'tag'
+    permissions: {actions: read, contents: write, pull-requests: write, statuses: write}
+    uses: Achrobat/WorldOfPens/.github/workflows/router.yml@warehouse-lab-hub
+    # Outside GTNH only. Configure build settings in WAREHOUSE_BUILD_SETTINGS.
+    # with:
+    #   workflows: '["Build and Test", "Optimize Images"]'
